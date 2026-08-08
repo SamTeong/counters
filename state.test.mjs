@@ -1,0 +1,220 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  seed, migrate, normalizeImport, parseCounterValue,
+  incCounter, decCounter, addCounter, deleteCounter,
+  addGroup, deleteGroup, reorderCounter, setTitle
+} from './state.mjs';
+
+function stateWith(groups) {
+  return { title: 'Counters', groups };
+}
+
+function group(id, counters = []) {
+  return { id, name: id, collapsed: false, counters };
+}
+
+function counter(id, value = 1) {
+  return { id, name: id, value };
+}
+
+test('seed has one Default group with no counters', () => {
+  const s = seed();
+  assert.equal(s.title, 'Counters');
+  assert.equal(s.groups.length, 1);
+  assert.equal(s.groups[0].name, 'Default');
+  assert.deepEqual(s.groups[0].counters, []);
+});
+
+test('migrate: sets -> groups, drops sets', () => {
+  const s = { title: 'T', sets: [group('g1')] };
+  const changed = migrate(s);
+  assert.equal(changed, true);
+  assert.equal(Array.isArray(s.sets), false);
+  assert.equal(s.groups.length, 1);
+  assert.equal(s.groups[0].id, 'g1');
+});
+
+test('migrate: missing groups -> []', () => {
+  const s = { title: 'T' };
+  assert.equal(migrate(s), true);
+  assert.deepEqual(s.groups, []);
+});
+
+test('migrate: missing title -> Counters', () => {
+  const s = { groups: [] };
+  assert.equal(migrate(s), true);
+  assert.equal(s.title, 'Counters');
+});
+
+test('migrate: already-valid state -> no change', () => {
+  const s = { title: 'T', groups: [] };
+  assert.equal(migrate(s), false);
+});
+
+test('normalizeImport rejects non-objects', () => {
+  assert.throws(() => normalizeImport(null), /Invalid file/);
+  assert.throws(() => normalizeImport('x'), /Invalid file/);
+  assert.throws(() => normalizeImport(42), /Invalid file/);
+});
+
+test('normalizeImport rejects missing groups', () => {
+  assert.throws(() => normalizeImport({ title: 'T' }), /Not a Counters file/);
+  assert.throws(() => normalizeImport({ groups: 'nope' }), /Not a Counters file/);
+});
+
+test('normalizeImport accepts legacy sets', () => {
+  const s = normalizeImport({ sets: [group('g1', [counter('c1')])] });
+  assert.equal(Array.isArray(s.sets), false);
+  assert.equal(s.groups[0].id, 'g1');
+});
+
+test('normalizeImport clamps non-integer / <1 values to 1', () => {
+  const s = normalizeImport({ groups: [group('g', [
+    { id: 'a', name: 'a', value: 0 },
+    { id: 'b', name: 'b', value: -3 },
+    { id: 'c', name: 'c', value: 1.5 },
+    { id: 'd', name: 'd', value: 'x' },
+    { id: 'e', name: 'e' }
+  ])] });
+  assert.deepEqual(s.groups[0].counters.map((c) => c.value), [1, 1, 1, 1, 1]);
+});
+
+test('normalizeImport generates missing ids and defaults collapsed', () => {
+  const s = normalizeImport({ groups: [{ name: 'g', counters: [{ name: 'c', value: 2 }] }] });
+  assert.ok(s.groups[0].id);
+  assert.equal(s.groups[0].collapsed, false);
+  assert.ok(s.groups[0].counters[0].id);
+});
+
+test('normalizeImport defaults title', () => {
+  const s = normalizeImport({ groups: [] });
+  assert.equal(s.title, 'Counters');
+});
+
+test('parseCounterValue accepts positive integers (with whitespace)', () => {
+  assert.deepEqual(parseCounterValue('12'), { ok: true, value: 12 });
+  assert.deepEqual(parseCounterValue('  3  '), { ok: true, value: 3 });
+});
+
+test('parseCounterValue rejects 0, negatives, fractions, empty, non-numeric', () => {
+  assert.equal(parseCounterValue('0').ok, false);
+  assert.equal(parseCounterValue('-1').ok, false);
+  assert.equal(parseCounterValue('1.5').ok, false);
+  assert.equal(parseCounterValue('').ok, false);
+  assert.equal(parseCounterValue('abc').ok, false);
+});
+
+test('incCounter increments; decCounter decrements and floors at 1', () => {
+  const s = stateWith([group('g', [counter('c', 1)])]);
+  assert.equal(incCounter(s, 'g', 'c'), true);
+  assert.equal(s.groups[0].counters[0].value, 2);
+  assert.equal(decCounter(s, 'g', 'c'), true);
+  assert.equal(s.groups[0].counters[0].value, 1);
+  // At the floor: dec is a no-op, value stays 1.
+  assert.equal(decCounter(s, 'g', 'c'), false);
+  assert.equal(s.groups[0].counters[0].value, 1);
+});
+
+test('inc/dec on missing references return false, no mutation', () => {
+  const s = stateWith([group('g', [counter('c', 1)])]);
+  assert.equal(incCounter(s, 'nope', 'c'), false);
+  assert.equal(incCounter(s, 'g', 'nope'), false);
+  assert.equal(s.groups[0].counters[0].value, 1);
+});
+
+test('addCounter pushes a value-1 counter and returns it', () => {
+  const s = stateWith([group('g')]);
+  const c = addCounter(s, 'g', 'Emails');
+  assert.ok(c.id);
+  assert.equal(c.name, 'Emails');
+  assert.equal(c.value, 1);
+  assert.equal(s.groups[0].counters.length, 1);
+});
+
+test('addCounter on a missing group returns null', () => {
+  const s = stateWith([]);
+  assert.equal(addCounter(s, 'nope', 'x'), null);
+});
+
+test('deleteCounter removes by id', () => {
+  const s = stateWith([group('g', [counter('a'), counter('b')])]);
+  assert.equal(deleteCounter(s, 'g', 'a'), true);
+  assert.equal(s.groups[0].counters.length, 1);
+  assert.equal(s.groups[0].counters[0].id, 'b');
+  assert.equal(deleteCounter(s, 'g', 'missing'), false);
+});
+
+test('addGroup appends a New group', () => {
+  const s = stateWith([]);
+  const g = addGroup(s);
+  assert.equal(s.groups.length, 1);
+  assert.equal(g.name, 'New group');
+  assert.deepEqual(g.counters, []);
+});
+
+test('deleteGroup: last group clears its counters, stays', () => {
+  const s = stateWith([group('g', [counter('c')])]);
+  assert.equal(deleteGroup(s, 'g'), true);
+  assert.equal(s.groups.length, 1);
+  assert.deepEqual(s.groups[0].counters, []);
+});
+
+test('deleteGroup: non-last group is removed', () => {
+  const s = stateWith([group('a'), group('b')]);
+  assert.equal(deleteGroup(s, 'a'), true);
+  assert.equal(s.groups.length, 1);
+  assert.equal(s.groups[0].id, 'b');
+});
+
+test('reorderCounter: within-group, before target', () => {
+  const s = stateWith([group('g', [counter('a'), counter('b'), counter('c')])]);
+  reorderCounter(s, { fromGroupId: 'g', id: 'c', toGroupId: 'g', targetId: 'a', before: true });
+  assert.deepEqual(s.groups[0].counters.map((c) => c.id), ['c', 'a', 'b']);
+});
+
+test('reorderCounter: within-group, after target', () => {
+  const s = stateWith([group('g', [counter('a'), counter('b'), counter('c')])]);
+  reorderCounter(s, { fromGroupId: 'g', id: 'a', toGroupId: 'g', targetId: 'b', before: false });
+  assert.deepEqual(s.groups[0].counters.map((c) => c.id), ['b', 'a', 'c']);
+});
+
+test('reorderCounter: cross-group move', () => {
+  const s = stateWith([group('g1', [counter('a'), counter('b')]), group('g2', [counter('c')])]);
+  reorderCounter(s, { fromGroupId: 'g1', id: 'b', toGroupId: 'g2', targetId: 'c', before: true });
+  assert.deepEqual(s.groups[0].counters.map((x) => x.id), ['a']);
+  assert.deepEqual(s.groups[1].counters.map((x) => x.id), ['b', 'c']);
+});
+
+test('reorderCounter: null target appends to end of target group', () => {
+  const s = stateWith([group('g1', [counter('a')]), group('g2', [counter('b')])]);
+  reorderCounter(s, { fromGroupId: 'g1', id: 'a', toGroupId: 'g2', targetId: null, before: false });
+  assert.deepEqual(s.groups[1].counters.map((x) => x.id), ['b', 'a']);
+});
+
+test('reorderCounter: missing id is a no-op — no data loss (audit fix)', () => {
+  const s = stateWith([group('g', [counter('a'), counter('b'), counter('c')])]);
+  const before = s.groups[0].counters.map((c) => c.id);
+  assert.equal(reorderCounter(s, { fromGroupId: 'g', id: 'missing', toGroupId: 'g', targetId: 'a', before: true }), false);
+  assert.deepEqual(s.groups[0].counters.map((c) => c.id), before);
+});
+
+test('reorderCounter: missing fromGroup is a no-op', () => {
+  const s = stateWith([group('g', [counter('a')])]);
+  assert.equal(reorderCounter(s, { fromGroupId: 'nope', id: 'a', toGroupId: 'g', targetId: null, before: false }), false);
+  assert.equal(s.groups[0].counters.length, 1);
+});
+
+test('reorderCounter: missing toGroup rolls back the removal', () => {
+  const s = stateWith([group('g', [counter('a'), counter('b')])]);
+  assert.equal(reorderCounter(s, { fromGroupId: 'g', id: 'a', toGroupId: 'nope', targetId: null, before: false }), false);
+  assert.deepEqual(s.groups[0].counters.map((c) => c.id), ['a', 'b']);
+});
+
+test('setTitle trims and assigns; rejects empty/whitespace', () => {
+  const s = stateWith([]);
+  assert.equal(setTitle(s, '  My list  '), true);
+  assert.equal(s.title, 'My list');
+  assert.equal(setTitle(s, '   '), false);
+  assert.equal(s.title, 'My list');
+});

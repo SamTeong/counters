@@ -1,3 +1,5 @@
+import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCounter, addCounter, deleteCounter, addGroup, deleteGroup, reorderCounter, setTitle } from './state.mjs';
+
 (function () {
   const groupsEl = document.getElementById('groups');
   const titleEl = document.getElementById('title');
@@ -12,10 +14,8 @@
   let state = null, armedGroup = null, armedClear = false, dragData = null;
   let pendingState = null, renaming = false, isPopup = true;
 
-  const uid = () => Math.random().toString(36).slice(2, 10);
   // Escape an id for safe interpolation into a CSS [attr="..."] selector.
   const cssEsc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  const seed = () => ({ title: 'Counters', groups: [{ id: uid(), name: 'Default', collapsed: false, counters: [] }] });
   const save = () => chrome.storage.local.set({ state }).catch(() => setStatus('Save failed'));
 
   function el(tag, cls, act, text) {
@@ -140,10 +140,9 @@
     inputMode: 'numeric',
     read: (obj) => obj.value,
     write: (obj, raw) => {
-      const v = raw.trim();
-      const n = Number(v);
-      if (v !== '' && Number.isInteger(n) && n >= 1) { obj.value = n; return true; }
-      if (v !== '') setStatus('Invalid value');
+      const parsed = parseCounterValue(raw);
+      if (parsed.ok) { obj.value = parsed.value; return true; }
+      if (String(raw).trim() !== '') setStatus('Invalid value');
       return false;
     },
     nextSelector: 'span.val'
@@ -251,8 +250,7 @@
       renaming = false;
       input.replaceWith(titleEl);
       if (apply) {
-        const v = input.value.trim();
-        if (v) { state.title = v; save(); }
+        if (setTitle(state, input.value)) save();
         pendingState = null; // local edit wins over the snapshot that arrived mid-rename
       } else {
         flushPending();
@@ -290,8 +288,7 @@
       const last = state.groups.length === 1;
       if (armedClear) { armedClear = false; clearBtn.classList.remove('armed'); clearBtn.textContent = 'Clear all'; }
       if (armedGroup === group.id) {
-        if (last) group.counters = [];
-        else state.groups = state.groups.filter((s) => s.id !== group.id);
+        deleteGroup(state, group.id);
         armedGroup = null;
         save();
         render();
@@ -319,9 +316,9 @@
     else if (act === 'rename-group') inlineEdit(t, group, EDIT_NAME);
     else if (act === 'rename') inlineEdit(t, counter, EDIT_NAME);
     else if (act === 'edit-val' && counter) inlineEdit(t, counter, EDIT_VALUE);
-    else if (act === 'inc') { counter.value++; save(); paintCounter(li, counter); }
-    else if (act === 'dec') { if (counter.value > 1) { counter.value--; save(); paintCounter(li, counter); } }
-    else if (act === 'del') { group.counters = group.counters.filter((c) => c.id !== counter.id); save(); render(); }
+    else if (act === 'inc') { if (incCounter(state, group.id, counter.id)) { save(); paintCounter(li, counter); } }
+    else if (act === 'dec') { if (decCounter(state, group.id, counter.id)) { save(); paintCounter(li, counter); } }
+    else if (act === 'del') { if (deleteCounter(state, group.id, counter.id)) { save(); render(); } }
   });
 
   groupsEl.addEventListener('keydown', (e) => {
@@ -345,7 +342,7 @@
     const input = form.querySelector('input');
     const value = input.value.trim();
     if (!value) return;
-    group.counters.push({ id: uid(), name: value, value: 1 });
+    addCounter(state, group.id, value);
     save();
     render();
     const next = groupsEl.querySelector('section.group[data-group="' + cssEsc(group.id) + '"] form.add input');
@@ -388,21 +385,18 @@
     const toGroupEl = li ? li.closest('.group') : ul ? ul.closest('.group') : null;
     if (!toGroupEl) { dragData = null; return; }
 
-    const fromGroup = state.groups.find((s) => s.id === dragData.fromGroup);
-    const idx = fromGroup.counters.findIndex((c) => c.id === dragData.id);
-    const counter = fromGroup.counters[idx];
-    fromGroup.counters.splice(idx, 1);
-
-    const toGroup = state.groups.find((s) => s.id === toGroupEl.dataset.group);
-    let insertIdx;
+    let before = true;
     if (li) {
       const rect = li.getBoundingClientRect();
-      const targetIdx = toGroup.counters.findIndex((c) => c.id === li.dataset.id);
-      insertIdx = e.clientY < rect.top + rect.height / 2 ? targetIdx : targetIdx + 1;
-    } else {
-      insertIdx = toGroup.counters.length;
+      before = e.clientY < rect.top + rect.height / 2;
     }
-    toGroup.counters.splice(insertIdx, 0, counter);
+    reorderCounter(state, {
+      fromGroupId: dragData.fromGroup,
+      id: dragData.id,
+      toGroupId: toGroupEl.dataset.group,
+      targetId: li ? li.dataset.id : null,
+      before
+    });
 
     dragData = null;
     save();
@@ -420,7 +414,7 @@
   addGroupBtn.addEventListener('click', () => {
     statusEl.textContent = '';
     disarmAll();
-    state.groups.push({ id: uid(), name: 'New group', collapsed: false, counters: [] });
+    addGroup(state);
     save();
     render();
   });
@@ -456,7 +450,7 @@
         await chrome.sidePanel.open({ windowId: w.id });
       }
       window.close();
-    } catch (e) {
+    } catch {
       setStatus('Could not open side panel');
     }
   });
@@ -491,20 +485,7 @@
     const file = fileInput.files[0];
     if (!file) return;
     try {
-      const data = JSON.parse(await file.text());
-      if (!data || typeof data !== 'object') throw new Error('Invalid file');
-      if (Array.isArray(data.sets) && !Array.isArray(data.groups)) data.groups = data.sets;
-      if (!Array.isArray(data.groups)) throw new Error('Not a Counters file');
-      data.title = data.title || 'Counters';
-      data.groups.forEach((g) => {
-        if (!g.id) g.id = uid();
-        if (typeof g.collapsed !== 'boolean') g.collapsed = false;
-        if (!Array.isArray(g.counters)) g.counters = [];
-        g.counters.forEach((c) => {
-          if (!c.id) c.id = uid();
-          if (!Number.isInteger(c.value) || c.value < 1) c.value = 1;
-        });
-      });
+      const data = normalizeImport(JSON.parse(await file.text()));
       state = data;
       save();
       render();
@@ -531,13 +512,9 @@
   (async () => {
     const stored = await chrome.storage.local.get('state');
     state = stored.state || seed();
-    if (!state.title) state.title = 'Counters';
-    let migrated = false;
-    if (Array.isArray(state.sets) && !Array.isArray(state.groups)) { state.groups = state.sets; delete state.sets; migrated = true; }
-    if (!Array.isArray(state.groups)) { state.groups = []; migrated = true; }
-    if (migrated) save();
+    if (migrate(state)) save();
 
-    try { isPopup = chrome.extension.getViews({ type: 'popup' }).includes(window); } catch (e) { isPopup = true; }
+    try { isPopup = chrome.extension.getViews({ type: 'popup' }).includes(window); } catch { isPopup = true; }
     if (isPopup) { document.body.classList.add('popup'); importBtn.hidden = true; }
     else { dockBtn.lastChild.nodeValue = 'Hide'; dockBtn.title = 'Hide side panel'; }
 

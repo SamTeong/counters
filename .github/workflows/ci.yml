@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Cancel in-flight runs on the same branch when a new commit lands.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Lint and Test
+    runs-on: ubuntu-latest
+    # No native deps — a single OS is enough. (singularity runs a win/mac
+    # matrix only because node-pty needs per-OS prebuilds; counters has none.)
+    defaults:
+      run:
+        # pnpm test invokes node with a glob quoted POSIX-style; bash keeps
+        # that consistent across OSes.
+        shell: bash
+
+    steps:
+      # v5+ runs the action itself on node24; v4 is force-shimmed and warns.
+      - uses: actions/checkout@v5
+
+      # v6 is the first major supporting pnpm 11 (see packageManager pin).
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm lint
+
+      - run: pnpm test
+
+      # No `pnpm audit` step: this repo has zero runtime dependencies, so
+      # there is nothing to audit.
