@@ -1,4 +1,4 @@
-import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCounter, addCounter, deleteCounter, addGroup, deleteGroup, reorderCounter, setTitle } from './state.mjs';
+import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCounter, addCounter, deleteCounter, addGroup, deleteGroup, reorderCounter, setTitle } from '../state/state.mjs';
 
 (function () {
   const groupsEl = document.getElementById('groups');

@@ -7,7 +7,7 @@
     "node": ">=20.12"
   },
   "scripts": {
-    "test": "node --test --test-force-exit \"*.test.mjs\"",
+    "test": "node --test --test-force-exit \"state/*.test.mjs\"",
     "lint": "eslint ."
   },
   "devDependencies": {

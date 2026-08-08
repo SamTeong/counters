@@ -65,11 +65,11 @@ The extension itself is vanilla JS with no build step. Tooling (tests, lint, CI)
 
 ```
 pnpm install
-pnpm test      # node:test unit tests in state.test.mjs
+pnpm test      # node:test unit tests in state/state.test.mjs
 pnpm lint      # eslint
 ```
 
-Unit tests cover `state.mjs` — the pure data logic (seed, migrate, import normalization, counter/group mutations, drag reorder) extracted from `panel.js` so it can be exercised without a browser. `panel.js` imports it as an ES module (`<script type="module">`); the UI is still verified manually by reloading the unpacked extension.
+Unit tests cover `state/state.mjs` — the pure data logic (seed, migrate, import normalization, counter/group mutations, drag reorder) extracted from `panel/panel.js` so it can be exercised without a browser. `panel/panel.js` imports it as an ES module (`<script type="module">`); the UI is still verified manually by reloading the unpacked extension.
 
 ## Permissions
 

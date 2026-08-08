@@ -5,11 +5,11 @@
   "description": "Track named counters grouped into collapsible sets. Popup or side panel.",
   "permissions": ["storage", "sidePanel"],
   "action": {
-    "default_popup": "panel.html",
+    "default_popup": "panel/panel.html",
     "default_title": "Counters (Alt+T)"
   },
   "side_panel": {
-    "default_path": "panel.html"
+    "default_path": "panel/panel.html"
   },
   "commands": {
     "_execute_action": {
