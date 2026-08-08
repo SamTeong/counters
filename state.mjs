@@ -1,0 +1,144 @@
+// Pure data logic for Counters — no DOM, no chrome. Imported by panel.js and
+// exercised directly by state.test.mjs. Keeping this side-effect-free is what
+// makes the state mutations (seed, migrate, import normalize, reorder) unit-
+// testable without a browser.
+
+export const uid = () => Math.random().toString(36).slice(2, 10);
+
+export const seed = () => ({
+  title: 'Counters',
+  groups: [{ id: uid(), name: 'Default', collapsed: false, counters: [] }]
+});
+
+// Forward migration for legacy state shapes. Returns true if it changed anything.
+export function migrate(state) {
+  let changed = false;
+  if (Array.isArray(state.sets) && !Array.isArray(state.groups)) {
+    state.groups = state.sets;
+    delete state.sets;
+    changed = true;
+  }
+  if (!Array.isArray(state.groups)) {
+    state.groups = [];
+    changed = true;
+  }
+  if (!state.title) {
+    state.title = 'Counters';
+    changed = true;
+  }
+  return changed;
+}
+
+// Validate + normalize an imported object into a usable state. Throws on
+// shapes that aren't a Counters file. Mirrors the inline normalization that
+// used to live in the import handler.
+export function normalizeImport(data) {
+  if (!data || typeof data !== 'object') throw new Error('Invalid file');
+  if (Array.isArray(data.sets) && !Array.isArray(data.groups)) { data.groups = data.sets; delete data.sets; }
+  if (!Array.isArray(data.groups)) throw new Error('Not a Counters file');
+  data.title = data.title || 'Counters';
+  data.groups.forEach((g) => {
+    if (!g.id) g.id = uid();
+    if (typeof g.collapsed !== 'boolean') g.collapsed = false;
+    if (!Array.isArray(g.counters)) g.counters = [];
+    g.counters.forEach((c) => {
+      if (!c.id) c.id = uid();
+      if (!Number.isInteger(c.value) || c.value < 1) c.value = 1;
+    });
+  });
+  return data;
+}
+
+// Parse a raw value-edit input. Integer >= 1 only; everything else is rejected
+// (the caller shows "Invalid value"). Whitespace is trimmed.
+export function parseCounterValue(raw) {
+  const v = String(raw).trim();
+  const n = Number(v);
+  if (v !== '' && Number.isInteger(n) && n >= 1) return { ok: true, value: n };
+  return { ok: false };
+}
+
+function findGroup(state, groupId) {
+  return state.groups.find((g) => g.id === groupId);
+}
+
+export function incCounter(state, groupId, id) {
+  const g = findGroup(state, groupId);
+  const c = g && g.counters.find((x) => x.id === id);
+  if (c) { c.value++; return true; }
+  return false;
+}
+
+export function decCounter(state, groupId, id) {
+  const g = findGroup(state, groupId);
+  const c = g && g.counters.find((x) => x.id === id);
+  if (c && c.value > 1) { c.value--; return true; }
+  return false;
+}
+
+export function addCounter(state, groupId, name) {
+  const g = findGroup(state, groupId);
+  if (!g) return null;
+  const c = { id: uid(), name, value: 1 };
+  g.counters.push(c);
+  return c;
+}
+
+export function deleteCounter(state, groupId, id) {
+  const g = findGroup(state, groupId);
+  if (!g) return false;
+  const before = g.counters.length;
+  g.counters = g.counters.filter((c) => c.id !== id);
+  return g.counters.length !== before;
+}
+
+export function addGroup(state, name = 'New group') {
+  const g = { id: uid(), name, collapsed: false, counters: [] };
+  state.groups.push(g);
+  return g;
+}
+
+// Deleting the last group clears its counters rather than leaving the doc empty.
+export function deleteGroup(state, groupId) {
+  const g = findGroup(state, groupId);
+  if (!g) return false;
+  if (state.groups.length === 1) {
+    g.counters = [];
+    return true;
+  }
+  state.groups = state.groups.filter((x) => x.id !== groupId);
+  return true;
+}
+
+// Reorder (or move) a counter. `before` means insert ahead of `targetId`; a
+// null `targetId` appends to the end of the target group. Returns false without
+// mutating on any missing reference — the guard that prevents the old
+// splice(-1, 1) path from silently deleting the wrong counter.
+export function reorderCounter(state, { fromGroupId, id, toGroupId, targetId, before }) {
+  const fromGroup = findGroup(state, fromGroupId);
+  if (!fromGroup) return false;
+  const idx = fromGroup.counters.findIndex((c) => c.id === id);
+  if (idx < 0) return false;
+  const [counter] = fromGroup.counters.splice(idx, 1);
+  const toGroup = findGroup(state, toGroupId);
+  if (!toGroup) {
+    // Roll back the removal so a missing target can't lose the counter.
+    fromGroup.counters.splice(idx, 0, counter);
+    return false;
+  }
+  let insertIdx;
+  if (targetId) {
+    const targetIdx = toGroup.counters.findIndex((c) => c.id === targetId);
+    insertIdx = before ? targetIdx : targetIdx + 1;
+  } else {
+    insertIdx = toGroup.counters.length;
+  }
+  toGroup.counters.splice(insertIdx, 0, counter);
+  return true;
+}
+
+export function setTitle(state, title) {
+  const v = String(title).trim();
+  if (v) { state.title = v; return true; }
+  return false;
+}

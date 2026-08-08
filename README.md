@@ -10,7 +10,7 @@ Manage counters organized by groups. Add, increment, decrement, and delete count
 
 1. Open `edge://extensions`
 2. Toggle "Developer mode" (bottom-left corner)
-3. Click "Load unpacked" and select the `c:\git\lists\extension` folder
+3. Click "Load unpacked" and select the `c:\git\counters` folder
 4. Pin the extension: click the puzzle-piece Extensions button next to the address bar, then use the pin icon
 
 **Chrome** uses the same steps, but Developer mode toggle is in the top-right at `chrome://extensions`.
@@ -58,6 +58,18 @@ Data never leaves the machine or syncs to any account, but `storage.local` write
 **Replace semantics** — import replaces the entire current state with the file's contents; it does not merge. The imported title and groups become the active state, and the change syncs to any other open surface.
 
 The result (`Imported 3 counters`) appears in the footer status line.
+
+## Development
+
+The extension itself is vanilla JS with no build step. Tooling (tests, lint, CI) uses pnpm + Node.
+
+```
+pnpm install
+pnpm test      # node:test unit tests in state.test.mjs
+pnpm lint      # eslint
+```
+
+Unit tests cover `state.mjs` — the pure data logic (seed, migrate, import normalization, counter/group mutations, drag reorder) extracted from `panel.js` so it can be exercised without a browser. `panel.js` imports it as an ES module (`<script type="module">`); the UI is still verified manually by reloading the unpacked extension.
 
 ## Permissions
 
