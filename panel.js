@@ -13,8 +13,10 @@
   let pendingState = null, renaming = false, isPopup = true;
 
   const uid = () => Math.random().toString(36).slice(2, 10);
+  // Escape an id for safe interpolation into a CSS [attr="..."] selector.
+  const cssEsc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   const seed = () => ({ title: 'Counters', groups: [{ id: uid(), name: 'Default', collapsed: false, counters: [] }] });
-  const save = () => chrome.storage.local.set({ state });
+  const save = () => chrome.storage.local.set({ state }).catch(() => setStatus('Save failed'));
 
   function el(tag, cls, act, text) {
     const e = document.createElement(tag);
@@ -52,7 +54,7 @@
 
   function disarmGroupButton() {
     if (armedGroup === null) return;
-    const btn = groupsEl.querySelector('section.group[data-group="' + armedGroup + '"] > header > button.x');
+    const btn = groupsEl.querySelector('section.group[data-group="' + cssEsc(armedGroup) + '"] > header > button.x');
     if (btn) { btn.classList.remove('armed'); btn.replaceChildren(icon('close')); }
     armedGroup = null;
   }
@@ -78,9 +80,13 @@
     return true;
   }
 
-  function beginRename(span, obj) {
-    const input = el('input', 'edit');
-    input.value = obj.name;
+  // Shared inline editor for a counter/group name or a counter value. One code
+  // path replaces the former beginRename/beginValueEdit pair; cfg carries the
+  // per-field differences (class, input mode, read/write, next-focus selector).
+  function inlineEdit(span, obj, cfg) {
+    const input = el('input', cfg.cls);
+    if (cfg.inputMode) { input.type = 'text'; input.inputMode = cfg.inputMode; }
+    input.value = cfg.read(obj);
     span.replaceWith(input);
     input.focus();
     input.select();
@@ -91,8 +97,7 @@
       done = true;
       renaming = false;
       if (apply) {
-        const v = input.value.trim();
-        if (v) { obj.name = v; save(); }
+        if (cfg.write(obj, input.value)) save();
         pendingState = null; // local edit wins over the snapshot that arrived mid-rename
         render();
       } else if (!flushPending()) {
@@ -111,12 +116,12 @@
           const tgt = lis[(i + (e.key === 'ArrowDown' ? 1 : -1) + lis.length) % lis.length];
           const targetId = tgt.dataset.id;
           finish(true);
-          const targetLi = groupsEl.querySelector('li.counter[data-id="' + targetId + '"]');
+          const targetLi = groupsEl.querySelector('li.counter[data-id="' + cssEsc(targetId) + '"]');
           if (targetLi) {
             const groupObj = state.groups.find((s) => s.id === targetLi.closest('.group').dataset.group);
             const targetObj = groupObj && groupObj.counters.find((c) => c.id === targetId);
-            const targetSpan = targetLi.querySelector('span.name');
-            if (targetSpan && targetObj) beginRename(targetSpan, targetObj);
+            const targetSpan = targetLi.querySelector(cfg.nextSelector);
+            if (targetSpan && targetObj) inlineEdit(targetSpan, targetObj, cfg);
           }
         }
       }
@@ -124,59 +129,25 @@
     input.addEventListener('blur', () => finish(true));
   }
 
-  function beginValueEdit(span, counter) {
-    const input = el('input', 'val-edit');
-    input.type = 'text';
-    input.inputMode = 'numeric';
-    input.value = counter.value;
-    span.replaceWith(input);
-    input.focus();
-    input.select();
-    let done = false;
-    renaming = true;
-    const finish = (apply) => {
-      if (done) return;
-      done = true;
-      renaming = false;
-      if (apply) {
-        const v = input.value.trim();
-        const n = Number(v);
-        if (v !== '' && Number.isInteger(n) && n >= 1) {
-          counter.value = n;
-          save();
-        } else if (v !== '') {
-          setStatus('Invalid value');
-        }
-        pendingState = null; // local edit wins over the snapshot that arrived mid-rename
-        render();
-      } else if (!flushPending()) {
-        render();
-      }
-    };
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
-      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
-      else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && input.closest('.counter')) {
-        const ul = input.closest('.counters');
-        const lis = Array.from(ul.children).filter((li) => li.classList.contains('counter'));
-        const i = lis.indexOf(input.closest('.counter'));
-        if (lis.length > 1) {
-          e.preventDefault();
-          const tgt = lis[(i + (e.key === 'ArrowDown' ? 1 : -1) + lis.length) % lis.length];
-          const targetId = tgt.dataset.id;
-          finish(true);
-          const targetLi = groupsEl.querySelector('li.counter[data-id="' + targetId + '"]');
-          if (targetLi) {
-            const groupObj = state.groups.find((s) => s.id === targetLi.closest('.group').dataset.group);
-            const targetObj = groupObj && groupObj.counters.find((c) => c.id === targetId);
-            const targetSpan = targetLi.querySelector('span.val');
-            if (targetSpan && targetObj) beginValueEdit(targetSpan, targetObj);
-          }
-        }
-      }
-    });
-    input.addEventListener('blur', () => finish(true));
-  }
+  const EDIT_NAME = {
+    cls: 'edit',
+    read: (obj) => obj.name,
+    write: (obj, raw) => { const v = raw.trim(); if (v) { obj.name = v; return true; } return false; },
+    nextSelector: 'span.name'
+  };
+  const EDIT_VALUE = {
+    cls: 'val-edit',
+    inputMode: 'numeric',
+    read: (obj) => obj.value,
+    write: (obj, raw) => {
+      const v = raw.trim();
+      const n = Number(v);
+      if (v !== '' && Number.isInteger(n) && n >= 1) { obj.value = n; return true; }
+      if (v !== '') setStatus('Invalid value');
+      return false;
+    },
+    nextSelector: 'span.val'
+  };
 
   function nameSpan(obj, act) {
     const s = el('span', 'name', act, obj.name);
@@ -213,6 +184,14 @@
       del
     );
     return li;
+  }
+
+  // Update a counter row in place after inc/dec, without a full re-render.
+  function paintCounter(li, c) {
+    const val = li.querySelector('span.val');
+    if (val) val.textContent = c.value;
+    const dec = li.querySelector('button.step[data-act="dec"]');
+    if (dec) dec.disabled = c.value <= 1;
   }
 
   function renderGroup(group) {
@@ -337,11 +316,11 @@
       t.setAttribute('aria-expanded', String(!group.collapsed));
       t.closest('.group').querySelector('.body').classList.toggle('hidden', group.collapsed);
     }
-    else if (act === 'rename-group') beginRename(t, group);
-    else if (act === 'rename') beginRename(t, counter);
-    else if (act === 'edit-val' && counter) beginValueEdit(t, counter);
-    else if (act === 'inc') { counter.value++; save(); render(); }
-    else if (act === 'dec') { if (counter.value > 1) counter.value--; save(); render(); }
+    else if (act === 'rename-group') inlineEdit(t, group, EDIT_NAME);
+    else if (act === 'rename') inlineEdit(t, counter, EDIT_NAME);
+    else if (act === 'edit-val' && counter) inlineEdit(t, counter, EDIT_VALUE);
+    else if (act === 'inc') { counter.value++; save(); paintCounter(li, counter); }
+    else if (act === 'dec') { if (counter.value > 1) { counter.value--; save(); paintCounter(li, counter); } }
     else if (act === 'del') { group.counters = group.counters.filter((c) => c.id !== counter.id); save(); render(); }
   });
 
@@ -353,8 +332,8 @@
     const group = state.groups.find((s) => s.id === span.closest('.group').dataset.group);
     const li = span.closest('.counter');
     const counter = li ? group.counters.find((c) => c.id === li.dataset.id) : null;
-    if (span.dataset.act === 'edit-val') { if (counter) beginValueEdit(span, counter); }
-    else beginRename(span, counter || group);
+    if (span.dataset.act === 'edit-val') { if (counter) inlineEdit(span, counter, EDIT_VALUE); }
+    else inlineEdit(span, counter || group, EDIT_NAME);
   });
 
   groupsEl.addEventListener('submit', (e) => {
@@ -369,7 +348,7 @@
     group.counters.push({ id: uid(), name: value, value: 1 });
     save();
     render();
-    const next = groupsEl.querySelector('section.group[data-group="' + group.id + '"] form.add input');
+    const next = groupsEl.querySelector('section.group[data-group="' + cssEsc(group.id) + '"] form.add input');
     if (next) next.focus();
   });
 
@@ -458,7 +437,7 @@
     disarmGroupButton();
     if (armedClear) {
       state = seed();
-      chrome.storage.local.set({ state });
+      save();
       armedClear = false;
       clearBtn.classList.remove('armed');
       clearBtn.textContent = 'Clear all';
@@ -471,11 +450,15 @@
   });
 
   dockBtn.addEventListener('click', async () => {
-    if (isPopup) {
-      const w = await chrome.windows.getCurrent();
-      await chrome.sidePanel.open({ windowId: w.id });
+    try {
+      if (isPopup) {
+        const w = await chrome.windows.getCurrent();
+        await chrome.sidePanel.open({ windowId: w.id });
+      }
+      window.close();
+    } catch (e) {
+      setStatus('Could not open side panel');
     }
-    window.close();
   });
 
   document.addEventListener('keydown', (e) => {
@@ -519,7 +502,7 @@
         if (!Array.isArray(g.counters)) g.counters = [];
         g.counters.forEach((c) => {
           if (!c.id) c.id = uid();
-          if (typeof c.value !== 'number' || c.value < 1) c.value = 1;
+          if (!Number.isInteger(c.value) || c.value < 1) c.value = 1;
         });
       });
       state = data;
