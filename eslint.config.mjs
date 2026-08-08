@@ -15,7 +15,7 @@ export default [
   },
   {
     // panel.js runs in the extension page context: browser globals + chrome.*.
-    files: ['panel.js'],
+    files: ['panel/panel.js'],
     languageOptions: { globals: { ...globals.browser, chrome: 'readonly' } },
   },
 ];
