@@ -8,7 +8,7 @@ Manage counters organized by groups. Add, increment, decrement, and delete count
 
 Optionally give a counter a **root URL** (e.g. `https://my.url.com/ep-`). Press **Alt+U** on a page whose URL begins with that root and the extension prompts to set the counter to the number that follows the root in the URL (root `https://my.url.com/ep-`, page `https://my.url.com/ep-4` → counter becomes 4). If the counter is already at or past that number, a toast says `<name> has value <value> that is equal or greater` instead. The most specific root wins when several counters share a prefix.
 
-Press **Alt+Y** to query the counter whose root URL matches the active tab URL (trailing digits not required). If found, a notification displays the counter name and current value. If not found, the popup opens with the tab URL (stripped of `?query`, `#hash`, and trailing slash) pre-filled in the first group's "Root URL" field, the name field focused, and a toast indicates no counter matches.
+Press **Alt+Y** to query the counter whose root URL matches the active tab URL (trailing digits not required). If found, the popup opens and a toast shows the counter name and current value. If not found, the popup opens with the tab URL (stripped of `?query`, `#hash`, and trailing slash) pre-filled in the first group's "Root URL" field, the name field focused, and a toast indicates no counter matches.
 
 ## Load in Edge
 
@@ -84,6 +84,5 @@ Unit tests cover `state/state.mjs` — the pure data logic (seed, migrate, impor
 - `storage` — counter data
 - `sidePanel` — docking
 - `activeTab` — read the active tab's URL for Alt+U and Alt+Y; granted only while the shortcuts fire
-- `notifications` — display counter value on Alt+Y match
 
 A minimal background service worker (`background.js`) catches the Alt+U and Alt+Y commands and reads the tab URL. No `host_permissions` or content script; the extension cannot read page contents.

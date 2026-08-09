@@ -6,6 +6,9 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
   const addGroupBtn = document.getElementById('addGroup');
   const dockBtn = document.getElementById('dock');
   const clearBtn = document.getElementById('clear');
+  const moreEl = document.getElementById('more');
+  const moreBtn = document.getElementById('more-btn');
+  const moreMenu = document.getElementById('more-menu');
   const statusEl = document.getElementById('status');
   const exportBtn = document.getElementById('export');
   const importBtn = document.getElementById('import');
@@ -67,6 +70,15 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
   function disarmAll() {
     disarmGroupButton();
     if (armedClear) { armedClear = false; clearBtn.classList.remove('armed'); clearBtn.textContent = 'Clear all'; }
+  }
+
+  // Closing the menu also disarms "Clear all" — an armed button the user can
+  // no longer see must not stay armed for the next time the menu opens.
+  function closeMore() {
+    if (moreMenu.hidden) return;
+    moreMenu.hidden = true;
+    moreBtn.setAttribute('aria-expanded', 'false');
+    disarmAll();
   }
 
   function clearDropMarkers() {
@@ -324,7 +336,7 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
     if (rootInput) rootInput.value = url;
     const nameInput = form.querySelector('input');
     if (nameInput) nameInput.focus();
-    showToast('No counter matches this URL — add one below');
+    showToast('Counter not found for this URL. Add new counter.');
   }
 
   function askConfirm({ groupId, counterId, name, from, to }) {
@@ -508,15 +520,25 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
     if (armedClear) {
       state = seed();
       save();
-      armedClear = false;
-      clearBtn.classList.remove('armed');
-      clearBtn.textContent = 'Clear all';
+      closeMore(); // disarms the button on the way out
       render();
     } else {
       armedClear = true;
       clearBtn.classList.add('armed');
       clearBtn.textContent = 'sure?';
     }
+  });
+
+  moreBtn.addEventListener('click', () => {
+    if (!moreMenu.hidden) { closeMore(); return; }
+    statusEl.textContent = '';
+    disarmAll();
+    moreMenu.hidden = false;
+    moreBtn.setAttribute('aria-expanded', 'true');
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!moreEl.contains(e.target)) closeMore();
   });
 
   dockBtn.addEventListener('click', async () => {
@@ -532,13 +554,17 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || isPopup || renaming) return;
+    if (e.key !== 'Escape') return;
+    // An open menu is the innermost thing Escape should dismiss — only once
+    // it is closed does Escape fall through to hiding the side panel.
+    if (!moreMenu.hidden) { e.preventDefault(); closeMore(); moreBtn.focus(); return; }
+    if (isPopup || renaming) return;
     e.preventDefault();
     window.close();
   }, true);
 
   exportBtn.addEventListener('click', () => {
-    disarmAll();
+    closeMore();
     const { json, count } = buildJson();
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -553,7 +579,7 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
   });
 
   importBtn.addEventListener('click', () => {
-    disarmAll();
+    closeMore();
     fileInput.click();
   });
 

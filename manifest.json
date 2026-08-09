@@ -3,7 +3,7 @@
   "name": "Counters",
   "version": "1.0.0",
   "description": "Track named counters grouped into collapsible sets. Popup or side panel.",
-  "permissions": ["storage", "sidePanel", "activeTab", "notifications"],
+  "permissions": ["storage", "sidePanel", "activeTab"],
   "icons": {
     "16": "icons/counter-16.png",
     "48": "icons/counter-48.png",
