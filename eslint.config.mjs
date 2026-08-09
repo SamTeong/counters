@@ -18,4 +18,9 @@ export default [
     files: ['panel/panel.js'],
     languageOptions: { globals: { ...globals.browser, chrome: 'readonly' } },
   },
+  {
+    // background.js is the MV3 service worker: chrome.* only, no DOM.
+    files: ['background.js'],
+    languageOptions: { globals: { chrome: 'readonly' } },
+  },
 ];

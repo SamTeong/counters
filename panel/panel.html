@@ -32,6 +32,14 @@
     <input type="file" id="file" accept=".json,application/json" hidden>
     <button id="clear">Clear all</button>
   </footer>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <dialog id="confirm">
+    <p id="confirm-msg"></p>
+    <div class="actions">
+      <button id="confirm-cancel">Cancel</button>
+      <button id="confirm-ok" class="primary">Update</button>
+    </div>
+  </dialog>
   <script type="module" src="panel.js"></script>
 </body>
 </html>

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   seed, migrate, normalizeImport, parseCounterValue,
   incCounter, decCounter, addCounter, deleteCounter,
-  addGroup, deleteGroup, reorderCounter, setTitle
+  addGroup, deleteGroup, reorderCounter, setTitle,
+  matchCounterForUrl, setCounterValue
 } from './state.mjs';
 
 function stateWith(groups) {
@@ -217,4 +218,95 @@ test('setTitle trims and assigns; rejects empty/whitespace', () => {
   assert.equal(s.title, 'My list');
   assert.equal(setTitle(s, '   '), false);
   assert.equal(s.title, 'My list');
+});
+
+test('matchCounterForUrl: prefix match extracts target digits', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'Ep', value: 3, root: 'https://my.url.com/ep-' }])]);
+  const m = matchCounterForUrl(s, 'https://my.url.com/ep-4');
+  assert.equal(m.groupId, 'g');
+  assert.equal(m.counter.id, 'c');
+  assert.equal(m.target, 4);
+});
+
+test('matchCounterForUrl: longest root wins', () => {
+  const s = stateWith([group('g', [
+    { id: 'a', name: 'A', value: 1, root: 'https://x/show/' },
+    { id: 'b', name: 'B', value: 9, root: 'https://x/show/2/' }
+  ])]);
+  const m = matchCounterForUrl(s, 'https://x/show/2/3');
+  assert.equal(m.counter.id, 'b');
+  assert.equal(m.target, 3);
+});
+
+test('matchCounterForUrl: strips query/hash, case-insensitive, trailing slash', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'C', value: 1, root: 'https://My.URL.com/EP-' }])]);
+  const m = matchCounterForUrl(s, 'https://my.url.com/ep-7?utm=1#top');
+  assert.equal(m.counter.id, 'c');
+  assert.equal(m.target, 7);
+  const m2 = matchCounterForUrl(s, 'HTTPS://MY.URL.COM/EP-7/');
+  assert.equal(m2.target, 7);
+});
+
+test('matchCounterForUrl: root without separator parses remainder digits', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'C', value: 1, root: 'https://x/episodes' }])]);
+  const m = matchCounterForUrl(s, 'https://x/episodes/12');
+  assert.equal(m.target, 12);
+});
+
+test('matchCounterForUrl: no digit after root -> null', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'C', value: 1, root: 'https://x/ep-' }])]);
+  assert.equal(matchCounterForUrl(s, 'https://x/ep-'), null);
+  assert.equal(matchCounterForUrl(s, 'https://x/ep-latest'), null);
+});
+
+test('matchCounterForUrl: root without a token boundary does not match a longer token', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'C', value: 1, root: 'https://x/ep' }])]);
+  assert.equal(matchCounterForUrl(s, 'https://x/epic-5'), null);
+});
+
+test('matchCounterForUrl: numeric root without a token boundary does not match a longer number', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'C', value: 1, root: 'https://x/show/2' }])]);
+  assert.equal(matchCounterForUrl(s, 'https://x/show/23'), null);
+});
+
+test('matchCounterForUrl: no match or empty root -> null', () => {
+  const s = stateWith([group('g', [
+    { id: 'a', name: 'A', value: 1, root: '' },
+    { id: 'b', name: 'B', value: 1, root: 'https://y/foo-' }
+  ])]);
+  assert.equal(matchCounterForUrl(s, 'https://x/anything'), null);
+  assert.equal(matchCounterForUrl(s, 'https://y/bar-1'), null);
+});
+
+test('setCounterValue sets integer >= 1', () => {
+  const s = stateWith([group('g', [counter('c', 1)])]);
+  assert.equal(setCounterValue(s, 'g', 'c', 7), true);
+  assert.equal(s.groups[0].counters[0].value, 7);
+});
+
+test('setCounterValue rejects <1, non-integer, missing refs (no mutation)', () => {
+  const s = stateWith([group('g', [counter('c', 2)])]);
+  assert.equal(setCounterValue(s, 'g', 'c', 0), false);
+  assert.equal(setCounterValue(s, 'g', 'c', 1.5), false);
+  assert.equal(setCounterValue(s, 'g', 'nope', 3), false);
+  assert.equal(setCounterValue(s, 'nope', 'c', 3), false);
+  assert.equal(s.groups[0].counters[0].value, 2);
+});
+
+test('addCounter stores root (trimmed), empty by default', () => {
+  const s = stateWith([group('g')]);
+  const c = addCounter(s, 'g', 'Ep', '  https://x/ep-  ');
+  assert.equal(c.root, 'https://x/ep-');
+  assert.equal(addCounter(s, 'g', 'Plain').root, '');
+});
+
+test('normalizeImport defaults missing/non-string root to empty', () => {
+  const s = normalizeImport({ groups: [group('g', [
+    { id: 'a', name: 'a', value: 1 },
+    { id: 'b', name: 'b', value: 1, root: 42 },
+    { id: 'c', name: 'c', value: 1, root: ' https://x/ ' }
+  ])] });
+  assert.equal(s.groups[0].counters[0].root, '');
+  assert.equal(s.groups[0].counters[1].root, '');
+  assert.equal(s.groups[0].counters[2].root, 'https://x/');
 });

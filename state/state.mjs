@@ -44,6 +44,7 @@ export function normalizeImport(data) {
     g.counters.forEach((c) => {
       if (!c.id) c.id = uid();
       if (!Number.isInteger(c.value) || c.value < 1) c.value = 1;
+      c.root = typeof c.root === 'string' ? c.root.trim() : '';
     });
   });
   return data;
@@ -56,6 +57,42 @@ export function parseCounterValue(raw) {
   const n = Number(v);
   if (v !== '' && Number.isInteger(n) && n >= 1) return { ok: true, value: n };
   return { ok: false };
+}
+
+// Normalize a URL for root-prefix matching: drop query/hash, lowercase, and
+// tolerate a trailing slash. Pure string work so matching is testable here.
+function normalizeUrlForMatch(url) {
+  return String(url).split(/[?#]/)[0].toLowerCase().replace(/\/+$/, '');
+}
+
+// A prefix hit only counts if it lands on a token boundary — otherwise root
+// `ep` would match `epic-5`. OK if the root already ends off-token, or the
+// URL continues with a non-alnum char right after it.
+function isBoundaryMatch(clean, root) {
+  const alnum = /[0-9a-z]/;
+  return !alnum.test(root.slice(-1)) || !alnum.test(clean.charAt(root.length));
+}
+
+// Find the counter whose root URL prefix-matches the given URL, preferring
+// the longest root. Returns the counter plus the integer that follows the
+// root in the URL (the target value), or null when nothing matches or no
+// digits follow the root.
+export function matchCounterForUrl(state, url) {
+  const clean = normalizeUrlForMatch(url);
+  let best = null, bestRoot = null, bestGroup = null;
+  for (const g of state.groups) {
+    for (const c of g.counters) {
+      const root = normalizeUrlForMatch(c.root || '');
+      if (!root || !clean.startsWith(root) || !isBoundaryMatch(clean, root)) continue;
+      if (!best || root.length > bestRoot.length) {
+        best = c; bestRoot = root; bestGroup = g;
+      }
+    }
+  }
+  if (!best) return null;
+  const m = clean.slice(bestRoot.length).match(/\d+/);
+  if (!m) return null;
+  return { groupId: bestGroup.id, counter: best, target: Number(m[0]) };
 }
 
 function findGroup(state, groupId) {
@@ -76,10 +113,19 @@ export function decCounter(state, groupId, id) {
   return false;
 }
 
-export function addCounter(state, groupId, name) {
+// Set a counter to an explicit value (the URL-parsed target). Same validity
+// rule as parseCounterValue: integer >= 1 only.
+export function setCounterValue(state, groupId, id, value) {
+  const g = findGroup(state, groupId);
+  const c = g && g.counters.find((x) => x.id === id);
+  if (c && Number.isInteger(value) && value >= 1) { c.value = value; return true; }
+  return false;
+}
+
+export function addCounter(state, groupId, name, root = '') {
   const g = findGroup(state, groupId);
   if (!g) return null;
-  const c = { id: uid(), name, value: 1 };
+  const c = { id: uid(), name, value: 1, root: String(root).trim() };
   g.counters.push(c);
   return c;
 }

@@ -3,7 +3,7 @@
   "name": "Counters",
   "version": "1.0.0",
   "description": "Track named counters grouped into collapsible sets. Popup or side panel.",
-  "permissions": ["storage", "sidePanel"],
+  "permissions": ["storage", "sidePanel", "activeTab"],
   "action": {
     "default_popup": "panel/panel.html",
     "default_title": "Counters (Alt+T)"
@@ -11,10 +11,18 @@
   "side_panel": {
     "default_path": "panel/panel.html"
   },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
   "commands": {
     "_execute_action": {
       "suggested_key": { "default": "Alt+T" },
       "description": "Open Counters popup"
+    },
+    "bump-counter-for-url": {
+      "suggested_key": { "default": "Alt+Y" },
+      "description": "Bump the counter whose root URL matches the current tab"
     }
   }
 }

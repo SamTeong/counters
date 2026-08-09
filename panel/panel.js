@@ -1,4 +1,4 @@
-import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCounter, addCounter, deleteCounter, addGroup, deleteGroup, reorderCounter, setTitle } from '../state/state.mjs';
+import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCounter, addCounter, deleteCounter, addGroup, deleteGroup, reorderCounter, setTitle, setCounterValue } from '../state/state.mjs';
 
 (function () {
   const groupsEl = document.getElementById('groups');
@@ -10,9 +10,14 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
   const exportBtn = document.getElementById('export');
   const importBtn = document.getElementById('import');
   const fileInput = document.getElementById('file');
+  const toastEl = document.getElementById('toast');
+  const confirmEl = document.getElementById('confirm');
+  const confirmMsg = document.getElementById('confirm-msg');
+  const confirmOk = document.getElementById('confirm-ok');
+  const confirmCancel = document.getElementById('confirm-cancel');
 
   let state = null, armedGroup = null, armedClear = false, dragData = null;
-  let pendingState = null, renaming = false, isPopup = true;
+  let pendingState = null, renaming = false, isPopup = true, pendingHandled = false;
 
   // Escape an id for safe interpolation into a CSS [attr="..."] selector.
   const cssEsc = (s) => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -147,6 +152,12 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
     },
     nextSelector: 'span.val'
   };
+  const EDIT_ROOT = {
+    cls: 'edit',
+    read: (obj) => obj.root || '',
+    write: (obj, raw) => { obj.root = raw.trim(); return true; }, // empty clears the link
+    nextSelector: 'span.root'
+  };
 
   function nameSpan(obj, act) {
     const s = el('span', 'name', act, obj.name);
@@ -174,9 +185,16 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
     const val = el('span', 'val', 'edit-val', c.value);
     val.tabIndex = 0;
     val.title = 'Edit value';
+    const col = el('span', 'col');
+    col.append(nameSpan(c, 'rename'));
+    const root = el('span', 'root', 'edit-root', c.root || '+ root URL');
+    root.tabIndex = 0;
+    root.title = 'Edit root URL';
+    if (!c.root) root.classList.add('empty');
+    col.append(root);
     li.append(
       grip,
-      nameSpan(c, 'rename'),
+      col,
       dec,
       val,
       inc,
@@ -221,7 +239,10 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
     const input = el('input');
     input.placeholder = 'Name';
     input.required = true;
-    form.append(input, el('button', null, null, '+'));
+    const rootInput = el('input');
+    rootInput.placeholder = 'Root URL (e.g. https://site/ep-)';
+    rootInput.dataset.field = 'root';
+    form.append(input, rootInput, el('button', null, null, '+'));
 
     body.append(ul, form);
     section.append(header, body);
@@ -272,6 +293,37 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
 
   function setStatus(msg) { statusEl.textContent = msg; }
 
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastEl._t);
+    toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 2600);
+  }
+
+  // Render an Alt+Y result parked in storage by the background worker.
+  function handlePending(p) {
+    if (p.type === 'toast') showToast(p.message);
+    else askConfirm(p);
+  }
+
+  function askConfirm({ groupId, counterId, name, from, to }) {
+    confirmMsg.textContent = `Update ${name} from ${from} to ${to}?`;
+    confirmOk.textContent = `${from} → ${to}`;
+    confirmEl.showModal();
+    confirmOk.focus();
+    confirmOk.onclick = () => {
+      confirmEl.close();
+      if (setCounterValue(state, groupId, counterId, to)) {
+        save();
+        render();
+        showToast(`${name} updated to ${to}`);
+      } else {
+        showToast(`Could not update — ${name} is gone`);
+      }
+    };
+    confirmCancel.onclick = () => { confirmEl.close(); };
+  }
+
   function buildJson() {
     const count = state.groups.reduce((n, g) => n + g.counters.length, 0);
     return { json: JSON.stringify(state, null, 2), count };
@@ -316,6 +368,7 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
     else if (act === 'rename-group') inlineEdit(t, group, EDIT_NAME);
     else if (act === 'rename') inlineEdit(t, counter, EDIT_NAME);
     else if (act === 'edit-val' && counter) inlineEdit(t, counter, EDIT_VALUE);
+    else if (act === 'edit-root' && counter) inlineEdit(t, counter, EDIT_ROOT);
     else if (act === 'inc') { if (incCounter(state, group.id, counter.id)) { save(); paintCounter(li, counter); } }
     else if (act === 'dec') { if (decCounter(state, group.id, counter.id)) { save(); paintCounter(li, counter); } }
     else if (act === 'del') { if (deleteCounter(state, group.id, counter.id)) { save(); render(); } }
@@ -330,6 +383,7 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
     const li = span.closest('.counter');
     const counter = li ? group.counters.find((c) => c.id === li.dataset.id) : null;
     if (span.dataset.act === 'edit-val') { if (counter) inlineEdit(span, counter, EDIT_VALUE); }
+    else if (span.dataset.act === 'edit-root') { if (counter) inlineEdit(span, counter, EDIT_ROOT); }
     else inlineEdit(span, counter || group, EDIT_NAME);
   });
 
@@ -342,7 +396,8 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
     const input = form.querySelector('input');
     const value = input.value.trim();
     if (!value) return;
-    addCounter(state, group.id, value);
+    const rootInput = form.querySelector('input[data-field="root"]');
+    addCounter(state, group.id, value, rootInput ? rootInput.value.trim() : '');
     save();
     render();
     const next = groupsEl.querySelector('section.group[data-group="' + cssEsc(group.id) + '"] form.add input');
@@ -501,7 +556,19 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
   // The popup and the side panel are separate pages with separate in-memory
   // state. Mirror every write so whichever surfaces are open stay in sync.
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || !changes.state) return;
+    if (area !== 'local') return;
+    // Alt+Y parked a result while this surface was already open (side panel).
+    // Not gated on pendingHandled: every press must show its own prompt.
+    if (changes.pendingUrlBump) {
+      const p = changes.pendingUrlBump.newValue;
+      if (p) {
+        pendingHandled = true; // so the startup read (if still pending) won't re-handle this one
+        handlePending(p);
+        chrome.storage.local.remove('pendingUrlBump'); // so a later popup open doesn't re-show it
+      }
+      return;
+    }
+    if (!changes.state) return;
     const next = changes.state.newValue;
     if (!next || JSON.stringify(next) === JSON.stringify(state)) return; // our own write
     pendingState = next;
@@ -519,5 +586,16 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
     else { dockBtn.lastChild.nodeValue = 'Hide'; dockBtn.title = 'Hide side panel'; }
 
     render();
+
+    // Consume an Alt+Y result that arrived while no surface was open. Guarded
+    // on pendingHandled in case the onChanged listener already claimed it
+    // between registration and this read.
+    const { pendingUrlBump } = await chrome.storage.local.get('pendingUrlBump');
+    if (pendingUrlBump && !pendingHandled) {
+      pendingHandled = true;
+      await chrome.storage.local.remove('pendingUrlBump');
+      // Drop a pending that's gone stale (parked, but nothing opened for 5+ min).
+      if (Date.now() - pendingUrlBump.at < 5 * 60 * 1000) handlePending(pendingUrlBump);
+    }
   })();
 })();
