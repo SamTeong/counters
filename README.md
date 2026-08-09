@@ -8,7 +8,9 @@ Manage counters organized by groups. Add, increment, decrement, and delete count
 
 Optionally give a counter a **root URL** (e.g. `https://my.url.com/ep-`). Press **Alt+U** on a page whose URL begins with that root and the extension prompts to set the counter to the number that follows the root in the URL (root `https://my.url.com/ep-`, page `https://my.url.com/ep-4` → counter becomes 4). If the counter is already at or past that number, a toast says `<name> has value <value> that is equal or greater` instead. The most specific root wins when several counters share a prefix.
 
-Press **Alt+Y** to query the counter whose root URL matches the active tab URL (trailing digits not required). If found, the popup opens and a toast shows the counter name and current value. If not found, the popup opens with the tab URL (stripped of `?query`, `#hash`, and trailing slash) pre-filled in the first group's "Root URL" field, the name field focused, and a toast indicates no counter matches.
+Press **Alt+Y** to query instead: the popup opens and a toast shows the matching counter's name and current value, without changing it. Trailing digits are not required, so this works on any page under the root.
+
+When no counter's root matches the page at all, either shortcut opens the popup with the tab URL (stripped of `?query`, `#hash`, and trailing slash) pre-filled in the first group's "Root URL" field and the name field focused, and toasts `Counter not found for this URL. Add new counter.` — so the page you are on can become a counter in one step.
 
 ## Load in Edge
 
