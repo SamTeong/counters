@@ -73,11 +73,11 @@ function isBoundaryMatch(clean, root) {
   return !alnum.test(root.slice(-1)) || !alnum.test(clean.charAt(root.length));
 }
 
-// Find the counter whose root URL prefix-matches the given URL, preferring
-// the longest root. Returns the counter plus the integer that follows the
-// root in the URL (the target value), or null when nothing matches or no
-// digits follow the root.
-export function matchCounterForUrl(state, url) {
+// Shared longest-root-wins prefix search: find the counter whose root URL
+// prefix-matches the given URL, preferring the longest root. Returns the
+// group/counter plus the leftover URL text after the root, or null when
+// nothing matches.
+function bestRootMatch(state, url) {
   const clean = normalizeUrlForMatch(url);
   let best = null, bestRoot = null, bestGroup = null;
   for (const g of state.groups) {
@@ -90,9 +90,28 @@ export function matchCounterForUrl(state, url) {
     }
   }
   if (!best) return null;
-  const m = clean.slice(bestRoot.length).match(/\d+/);
+  return { groupId: bestGroup.id, counter: best, rest: clean.slice(bestRoot.length) };
+}
+
+// Find the counter whose root URL prefix-matches the given URL, preferring
+// the longest root. Returns the counter plus the integer that follows the
+// root in the URL (the target value), or null when nothing matches or no
+// digits follow the root.
+export function matchCounterForUrl(state, url) {
+  const hit = bestRootMatch(state, url);
+  if (!hit) return null;
+  const m = hit.rest.match(/\d+/);
   if (!m) return null;
-  return { groupId: bestGroup.id, counter: best, target: Number(m[0]) };
+  return { groupId: hit.groupId, counter: hit.counter, target: Number(m[0]) };
+}
+
+// Same longest-root-wins search as matchCounterForUrl, but for querying a
+// counter's current value rather than bumping it — so it drops the
+// trailing-digit requirement and returns no target.
+export function findCounterForUrl(state, url) {
+  const hit = bestRootMatch(state, url);
+  if (!hit) return null;
+  return { groupId: hit.groupId, counter: hit.counter };
 }
 
 function findGroup(state, groupId) {

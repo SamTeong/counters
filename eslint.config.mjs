@@ -10,7 +10,7 @@ export default [
   // sibling is the point, not an oversight.
   { rules: { 'no-unused-vars': ['error', { ignoreRestSiblings: true }] } },
   {
-    files: ['*.mjs'],
+    files: ['*.mjs', 'scripts/*.mjs'],
     languageOptions: { globals: globals.node },
   },
   {

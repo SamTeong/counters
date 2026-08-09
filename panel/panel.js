@@ -300,10 +300,31 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
     toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 2600);
   }
 
-  // Render an Alt+Y result parked in storage by the background worker.
+  // Render an Alt+U or Alt+Y result parked in storage by the background worker.
   function handlePending(p) {
     if (p.type === 'toast') showToast(p.message);
+    else if (p.type === 'addForUrl') prefillAddForUrl(p.url);
     else askConfirm(p);
+  }
+
+  // Alt+Y found no counter for the current tab. Open the first group's add
+  // form, pre-fill the root URL, and focus the name field so the user can
+  // finish adding a counter in one motion.
+  function prefillAddForUrl(url) {
+    const group = state.groups[0];
+    if (!group) { showToast('No group to add a counter to'); return; }
+    if (group.collapsed) {
+      group.collapsed = false;
+      save();
+      render();
+    }
+    const form = groupsEl.querySelector('section.group[data-group="' + cssEsc(group.id) + '"] form.add');
+    if (!form) return;
+    const rootInput = form.querySelector('input[data-field="root"]');
+    if (rootInput) rootInput.value = url;
+    const nameInput = form.querySelector('input');
+    if (nameInput) nameInput.focus();
+    showToast('No counter matches this URL — add one below');
   }
 
   function askConfirm({ groupId, counterId, name, from, to }) {
@@ -557,7 +578,7 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
   // state. Mirror every write so whichever surfaces are open stay in sync.
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    // Alt+Y parked a result while this surface was already open (side panel).
+    // Alt+U or Alt+Y parked a result while this surface was already open (side panel).
     // Not gated on pendingHandled: every press must show its own prompt.
     if (changes.pendingUrlBump) {
       const p = changes.pendingUrlBump.newValue;
@@ -587,7 +608,7 @@ import { seed, migrate, normalizeImport, parseCounterValue, incCounter, decCount
 
     render();
 
-    // Consume an Alt+Y result that arrived while no surface was open. Guarded
+    // Consume an Alt+U or Alt+Y result that arrived while no surface was open. Guarded
     // on pendingHandled in case the onChanged listener already claimed it
     // between registration and this read.
     const { pendingUrlBump } = await chrome.storage.local.get('pendingUrlBump');

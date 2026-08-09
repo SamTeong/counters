@@ -415,6 +415,7 @@ input.edit {
 dialog#confirm {
   width: min(300px, calc(100% - 24px));
   padding: 14px 16px;
+  color: var(--fg);
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--r-card);

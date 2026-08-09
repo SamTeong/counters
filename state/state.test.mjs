@@ -4,7 +4,7 @@ import {
   seed, migrate, normalizeImport, parseCounterValue,
   incCounter, decCounter, addCounter, deleteCounter,
   addGroup, deleteGroup, reorderCounter, setTitle,
-  matchCounterForUrl, setCounterValue
+  matchCounterForUrl, findCounterForUrl, setCounterValue
 } from './state.mjs';
 
 function stateWith(groups) {
@@ -309,4 +309,57 @@ test('normalizeImport defaults missing/non-string root to empty', () => {
   assert.equal(s.groups[0].counters[0].root, '');
   assert.equal(s.groups[0].counters[1].root, '');
   assert.equal(s.groups[0].counters[2].root, 'https://x/');
+});
+
+test('findCounterForUrl: prefix match returns groupId/counter with no target', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'Ep', value: 3, root: 'https://my.url.com/ep-' }])]);
+  const m = findCounterForUrl(s, 'https://my.url.com/ep-4');
+  assert.equal(m.groupId, 'g');
+  assert.equal(m.counter.id, 'c');
+  assert.equal('target' in m, false);
+});
+
+test('findCounterForUrl: matches with no digits after root, unlike matchCounterForUrl', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'C', value: 1, root: 'https://x/ep-' }])]);
+  assert.equal(matchCounterForUrl(s, 'https://x/ep-'), null);
+  assert.equal(matchCounterForUrl(s, 'https://x/ep-latest'), null);
+  assert.equal(findCounterForUrl(s, 'https://x/ep-').counter.id, 'c');
+  assert.equal(findCounterForUrl(s, 'https://x/ep-latest').counter.id, 'c');
+});
+
+test('findCounterForUrl: reports the stored counter value, not a number in the URL', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'Ep', value: 5, root: 'https://my.url.com/ep-' }])]);
+  const m = findCounterForUrl(s, 'https://my.url.com/ep-9');
+  assert.equal(m.counter.value, 5);
+});
+
+test('findCounterForUrl: longest root wins', () => {
+  const s = stateWith([group('g', [
+    { id: 'a', name: 'A', value: 1, root: 'https://x/show/' },
+    { id: 'b', name: 'B', value: 9, root: 'https://x/show/2/' }
+  ])]);
+  const m = findCounterForUrl(s, 'https://x/show/2/3');
+  assert.equal(m.counter.id, 'b');
+});
+
+test('findCounterForUrl: strips query/hash, case-insensitive, trailing slash', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'C', value: 1, root: 'https://My.URL.com/EP-' }])]);
+  const m = findCounterForUrl(s, 'https://my.url.com/ep-7?utm=1#top');
+  assert.equal(m.counter.id, 'c');
+  const m2 = findCounterForUrl(s, 'HTTPS://MY.URL.COM/EP-7/');
+  assert.equal(m2.counter.id, 'c');
+});
+
+test('findCounterForUrl: root without a token boundary does not match a longer token', () => {
+  const s = stateWith([group('g', [{ id: 'c', name: 'C', value: 1, root: 'https://x/ep' }])]);
+  assert.equal(findCounterForUrl(s, 'https://x/epic-5'), null);
+});
+
+test('findCounterForUrl: no match or empty root -> null', () => {
+  const s = stateWith([group('g', [
+    { id: 'a', name: 'A', value: 1, root: '' },
+    { id: 'b', name: 'B', value: 1, root: 'https://y/foo-' }
+  ])]);
+  assert.equal(findCounterForUrl(s, 'https://x/anything'), null);
+  assert.equal(findCounterForUrl(s, 'https://y/bar-1'), null);
 });
