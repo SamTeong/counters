@@ -135,6 +135,44 @@ footer {
   gap: 4px;
   padding: 6px 2px 2px;
 }
+/* Shortcuts hint. The tooltip opens upward — the footer sits at the bottom
+   of a short popup, so there is no room below it. */
+#shortcuts {
+  position: relative;
+  display: flex;
+  padding: 2px;
+  color: var(--fg-muted);
+  cursor: help;
+  border-radius: var(--r-ctl);
+}
+#shortcuts svg { width: 14px; height: 14px; }
+#shortcuts:focus-visible { outline: none; color: var(--fg); box-shadow: 0 0 0 2px var(--accent-wash); }
+
+#shortcuts-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: max-content;
+  max-width: 240px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+#shortcuts-tip span { display: flex; align-items: center; gap: 4px; }
+#shortcuts:hover #shortcuts-tip,
+#shortcuts:focus-visible #shortcuts-tip { opacity: 1; }
+
 #status {
   flex: 1;
   min-width: 0;
@@ -144,20 +182,42 @@ footer {
   font-size: 11px;
   color: var(--fg-muted);
 }
-#export,
-#import,
-#clear {
-  font-size: 11px;
+/* More menu. Like the shortcuts tooltip, it opens upward and is right-aligned
+   so it stays inside the popup's 340px. */
+#more { position: relative; }
+#more-btn {
+  padding: 4px;
   color: var(--fg-muted);
   background: none;
   border-color: transparent;
 }
+#more-btn svg { width: 16px; height: 16px; }
+#more-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 120px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+#more-menu[hidden] { display: none; }
+#more-menu button {
+  justify-content: flex-start;
+  font-size: 11px;
+  color: var(--fg);
+  background: none;
+  border-color: transparent;
+}
 @media (hover: hover) and (pointer: fine) {
+  #more-btn:hover { background: var(--surface-2); color: var(--fg); }
   #export:hover,
-  #import:hover {
-    background: var(--surface-2);
-    color: var(--fg);
-  }
+  #import:hover { background: var(--surface-2); }
   #clear:hover { background: var(--danger-wash); color: var(--danger); }
 }
 
@@ -296,6 +356,35 @@ input.val-edit {
   span.val[data-act]:hover { background: var(--accent-wash); }
 }
 
+span.col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+span.root {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--fg-muted);
+  padding: 0 3px;
+  margin: 0 -3px;
+  border-radius: 3px;
+  cursor: text;
+  transition: background-color 200ms ease;
+}
+span.root.empty { font-style: italic; opacity: 0.6; }
+span.root[data-act]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  span.root[data-act]:hover { background: var(--accent-wash); }
+}
+
 button.step { flex: none; width: 26px; height: 26px; padding: 0; }
 
 button.x {
@@ -328,10 +417,16 @@ button.armed,
 
 form.add {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   padding-top: 8px;
 }
 form.add input { flex: 1; }
+form.add input[data-field="root"] {
+  flex: 1 1 100%;
+  font-family: var(--mono);
+  font-size: 11px;
+}
 form.add button {
   flex: none;
   color: var(--ink-fg);
@@ -353,9 +448,56 @@ input.edit {
   padding: 0 4px;
 }
 
+/* ---- toast + confirm --------------------------------------------------- */
+
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%) translateY(4px);
+  max-width: calc(100% - 20px);
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-ctl);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 200ms var(--ease-out);
+}
+#toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+dialog#confirm {
+  width: min(300px, calc(100% - 24px));
+  padding: 14px 16px;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+dialog#confirm::backdrop { background: rgba(0, 0, 0, 0.35); }
+#confirm p { margin: 0 0 12px; }
+#confirm .actions { display: flex; justify-content: flex-end; gap: 6px; }
+#confirm .primary {
+  color: var(--ink-fg);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+@media (hover: hover) and (pointer: fine) {
+  #confirm .primary:hover { background: var(--ink-hover); }
+}
+
 /* ---- reduced motion ---------------------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
   button:active { transform: none; }
   button.twisty svg { transition: none; }
+  #toast { transition: none; }
+  #shortcuts-tip { transition: none; }
 }

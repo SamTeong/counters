@@ -10,12 +10,17 @@ export default [
   // sibling is the point, not an oversight.
   { rules: { 'no-unused-vars': ['error', { ignoreRestSiblings: true }] } },
   {
-    files: ['*.mjs'],
+    files: ['*.mjs', 'scripts/*.mjs'],
     languageOptions: { globals: globals.node },
   },
   {
     // panel.js runs in the extension page context: browser globals + chrome.*.
     files: ['panel/panel.js'],
     languageOptions: { globals: { ...globals.browser, chrome: 'readonly' } },
+  },
+  {
+    // background.js is the MV3 service worker: chrome.* only, no DOM.
+    files: ['background.js'],
+    languageOptions: { globals: { chrome: 'readonly' } },
   },
 ];

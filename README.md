@@ -6,6 +6,12 @@ A local unpacked MV3 extension for Microsoft Edge and Chrome that tracks named c
 
 Manage counters organized by groups. Add, increment, decrement, and delete counters; create, rename, collapse, and delete groups. Drag counters to reorder within a group or move across groups. Click any name to rename it inline. Minimum counter value is 1.
 
+Optionally give a counter a **root URL** (e.g. `https://my.url.com/ep-`). Press **Alt+U** on a page whose URL begins with that root and the extension prompts to set the counter to the number that follows the root in the URL (root `https://my.url.com/ep-`, page `https://my.url.com/ep-4` → counter becomes 4). If the counter is already at or past that number, a toast says `<name> has value <value> that is equal or greater` instead. The most specific root wins when several counters share a prefix.
+
+Press **Alt+Y** to query instead: the popup opens and a toast shows the matching counter's name and current value, without changing it. Trailing digits are not required, so this works on any page under the root.
+
+When no counter's root matches the page at all, either shortcut opens the popup with the tab URL (stripped of `?query`, `#hash`, and trailing slash) pre-filled in the first group's "Root URL" field and the name field focused, and toasts `Counter not found for this URL. Add new counter.` — so the page you are on can become a counter in one step.
+
 ## Load in Edge
 
 1. Open `edge://extensions`
@@ -19,7 +25,11 @@ After editing any file, click the reload (circular arrow) icon on the extension 
 
 ## Keyboard Shortcut
 
-`Alt+T` opens the popup. The binding is declared as `suggested_key` via `commands._execute_action` — Edge may silently drop it if another extension claimed the combo. Verify and rebind at `edge://extensions/shortcuts` (or `chrome://extensions/shortcuts` in Chrome).
+- `Alt+T` opens the popup. Declared as `suggested_key` via `commands._execute_action`.
+- `Alt+U` bumps the counter whose root URL matches the active tab (see URL-linked counters above). Declared via the `bump-counter-for-url` command.
+- `Alt+Y` queries the counter whose root URL matches the active tab. Declared via the `query-counter-for-url` command.
+
+Edge may silently drop a binding if another extension claimed the combo. Verify and rebind both at `edge://extensions/shortcuts` (or `chrome://extensions/shortcuts` in Chrome).
 
 ## Side Panel
 
@@ -30,7 +40,7 @@ The "Dock ⇥" button calls `chrome.sidePanel.open()` (requires Edge 114+). The 
 All state lives in `chrome.storage.local` under the key `state`:
 
 ```json
-{ "title": "Counters", "groups": [ { "id": "...", "name": "...", "collapsed": false, "counters": [ { "id": "...", "name": "...", "value": 1 } ] } ] }
+{ "title": "Counters", "groups": [ { "id": "...", "name": "...", "collapsed": false, "counters": [ { "id": "...", "name": "...", "value": 1, "root": "" } ] } ] }
 ```
 
 Data never leaves the machine or syncs to any account, but `storage.local` writes to disk in the browser profile directory — it survives browser restarts and extension reloads. Removing the extension deletes it. The "Clear all" button wipes it on demand.
@@ -41,14 +51,14 @@ Data never leaves the machine or syncs to any account, but `storage.local` write
 
 **Import** — the `Import` button opens a file picker. It is **hidden in the popup and available only in the side panel**, because opening a file dialog from a browser-action popup dismisses the popup on Windows, which kills the page before the file's `change` event can fire. Users should click `Dock` first, then import from the panel.
 
-**Format** — a single JSON object with the same shape as the stored `state`: a `title` string and a `groups` array, each group holding `id`, `name`, `collapsed`, and a `counters` array of `{ id, name, value }`. Missing `id`s are generated, non-integer values are clamped to the minimum of 1, and a legacy file using a `sets` array instead of `groups` is accepted and migrated.
+**Format** — a single JSON object with the same shape as the stored `state`: a `title` string and a `groups` array, each group holding `id`, `name`, `collapsed`, and a `counters` array of `{ id, name, value, root }`. Missing `id`s are generated, non-integer values are clamped to the minimum of 1, a missing `root` defaults to `""`, and a legacy file using a `sets` array instead of `groups` is accepted and migrated.
 
 ```json
 {
   "title": "Counters",
   "groups": [
     { "id": "a1b2c3d4", "name": "Work", "collapsed": false, "counters": [
-      { "id": "e5f6g7h8", "name": "Emails sent", "value": 12 },
+      { "id": "e5f6g7h8", "name": "Episodes", "value": 12, "root": "https://my.url.com/ep-" },
       { "id": "i9j0k1l2", "name": "Meetings, ad-hoc", "value": 3 }
     ] }
   ]
@@ -75,5 +85,6 @@ Unit tests cover `state/state.mjs` — the pure data logic (seed, migrate, impor
 
 - `storage` — counter data
 - `sidePanel` — docking
+- `activeTab` — read the active tab's URL for Alt+U and Alt+Y; granted only while the shortcuts fire
 
-No `host_permissions`, content script, or background service worker. The extension cannot read or access any web page you visit.
+A minimal background service worker (`background.js`) catches the Alt+U and Alt+Y commands and reads the tab URL. No `host_permissions` or content script; the extension cannot read page contents.
